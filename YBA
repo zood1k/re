@@ -1,484 +1,282 @@
--- AntiCheat bypass for YBA integrated into original script
+-- AntiCheat bypass and basic ESP/Speed/Fly for YBA
 
 -- Services
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
-local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
-local plr = LocalPlayer
-local Remotes = SafeCall(function() return ReplicatedStorage:WaitForChild("Remotes") end)
 
--- SafeCall for bypass
+-- Variables
+local OriginalWalkSpeed = 16
+local CurrentWalkSpeed = 16
+local FlyEnabled = false
+local FlySpeed = 50
+local ESPEnabled = false
+local NoclipEnabled = false
+local connections = {}
+local espObjects = {}
+
+-- AntiCheat bypass techniques
 local function SafeCall(func, ...)
     local success, result = pcall(func, ...)
     if not success then
         warn("SafeCall error: " .. tostring(result))
         return nil
     end
-    task.wait(math.random(0.01, 0.1)) -- Random delay for bypass
     return result
 end
 
--- Randomize property for bypass
 local function RandomizeProperty(obj, prop, value)
-    if obj then
-        local old = obj[prop]
-        obj[prop] = value
-        task.wait(math.random(0.05, 0.15))
-        return old
+    local oldValue = obj[prop]
+    obj[prop] = value
+    task.wait(math.random(0.01, 0.05)) -- Random delay to avoid detection
+    return oldValue
+end
+
+-- Safe ESP creation
+local function CreateESP(player)
+    if player == LocalPlayer or not ESPEnabled then return end
+    local char = player.Character
+    if not char or not char:FindFirstChild("Head") then return end
+
+    local head = char:WaitForChild("Head", 5)
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESP_YBA"
+    billboard.Size = UDim2.new(0, 100, 0, 30)
+    billboard.StudsOffset = Vector3.new(0, 3, 0)
+    billboard.AlwaysOnTop = true
+    billboard.Adornee = head
+    billboard.Parent = head
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, 0, 1, 0)
+    textLabel.BackgroundTransparency = 1
+    textLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+    textLabel.Text = player.Name
+    textLabel.TextScaled = true
+    textLabel.Font = Enum.Font.SourceSans
+    textLabel.Parent = billboard
+
+    espObjects[player] = billboard
+end
+
+-- Enable ESP
+local function EnableESP()
+    ESPEnabled = true
+    for _, player in ipairs(Players:GetPlayers()) do
+        SafeCall(CreateESP, player)
     end
-end
-
--- Autofarm settings
-local runningAutofarm = false
-local runningUpgrade = false
-local runningNextRagdoll = false
-local runningRefine = false
-local slamDuration = 20
-local slamVelocity = 100
-
--- Freeze/unfreeze
-local function SetFrozen(char, state)
-    local hrp = SafeCall(function() return char:FindFirstChild("HumanoidRootPart") end)
-    if hrp then RandomizeProperty(hrp, "Anchored", state) end
-end
-
--- Safe teleport
-local function SafeTeleport(char, cframeAbove)
-    local parts = {}
-    for _, part in pairs(SafeCall(function() return char:GetDescendants() end) or {}) do
-        if part:IsA("BasePart") then
-            table.insert(parts, part)
-            RandomizeProperty(part, "Anchored", true)
-            RandomizeProperty(part, "AssemblyLinearVelocity", Vector3.new())
-            RandomizeProperty(part, "AssemblyAngularVelocity", Vector3.new())
+    connections.espAdded = Players.PlayerAdded:Connect(function(player)
+        SafeCall(CreateESP, player)
+    end)
+    connections.espCharAdded = LocalPlayer.CharacterAdded:Connect(function()
+        task.wait(1)
+        for _, player in ipairs(Players:GetPlayers()) do
+            SafeCall(CreateESP, player)
         end
+    end)
+end
+
+-- Disable ESP
+local function DisableESP()
+    ESPEnabled = false
+    for _, billboard in pairs(espObjects) do
+        SafeCall(function() billboard:Destroy() end)
     end
-
-    for _, part in pairs(parts) do
-        RandomizeProperty(part, "CFrame", cframeAbove + Vector3.new(math.random(-1,1), 0, math.random(-1,1)))
+    espObjects = {}
+    if connections.espAdded then
+        SafeCall(function() connections.espAdded:Disconnect() end)
     end
-
-    task.wait(0.3 + math.random(0.1, 0.2))
-
-    for _, part in pairs(parts) do
-        RandomizeProperty(part, "Anchored", false)
+    if connections.espCharAdded then
+        SafeCall(function() connections.espCharAdded:Disconnect() end)
     end
 end
 
--- Fire ragdoll (masqueraded, avoid direct firetouch)
-local function FireRagdollTouch()
-    local char = SafeCall(function() return plr.Character end)
-    if not char then return end
-    local hrp = SafeCall(function() return char:FindFirstChild("HumanoidRootPart") end)
-    local ragdollPart = SafeCall(function() return workspace:FindFirstChild("RagdollParts") and workspace.RagdollParts:FindFirstChild("RagdollCollission") end)
-    if hrp and ragdollPart then
-        -- Avoid direct firetouch, use position simulation for bypass
-        RandomizeProperty(hrp, "CFrame", ragdollPart.CFrame)
-        task.wait(0.1)
-        RandomizeProperty(hrp, "CFrame", hrp.CFrame + Vector3.new(0, 1, 0))
-    end
-end
-
--- Autofarm loop with delays
-local function AutofarmLoop()
-    while runningAutofarm do
-        task.wait(math.random(0.5, 1))
-        local char = SafeCall(function() return plr.Character end)
-        if not char then
-            task.wait(1)
-        else
-            local hrp = SafeCall(function() return char:FindFirstChild("HumanoidRootPart") end)
-            local head = SafeCall(function() return char:FindFirstChild("Head") end)
-            local spawnFolder = SafeCall(function() return workspace:FindFirstChild("Spawn") end)
-            if hrp and head and spawnFolder then
-                local targetPart = SafeCall(function() return workspace:GetChildren()[50] end)
-                local teleportTarget = SafeCall(function() return spawnFolder:GetChildren()[84] end)
-                if targetPart and teleportTarget then
-                    SafeCall(FireRagdollTouch)
-                    local startTime = tick()
-                    while tick()-startTime < slamDuration and runningAutofarm do
-                        task.wait(0.15 + math.random(0.01, 0.05))
-                        if not (hrp and head and targetPart) then break end
-                        local direction = SafeCall(function() return (targetPart.Position - hrp.Position).Unit end)
-                        local velocity = direction * slamVelocity
-                        for _, partName in pairs({"HumanoidRootPart","Head","Torso","Left Arm","Right Arm","Left Leg","Right Leg"}) do
-                            local part = SafeCall(function() return char:FindFirstChild(partName) end)
-                            if part then
-                                RandomizeProperty(part, "AssemblyLinearVelocity", velocity + Vector3.new(0,15,0))
-                            end
-                        end
-                    end
-                    SafeCall(SetFrozen, char, true)
-                    SafeCall(SafeTeleport, char, teleportTarget.CFrame + Vector3.new(0,10,0))
-                    SafeCall(SetFrozen, char, false)
-                    local oldChar = char
-                    repeat task.wait(0.5 + math.random(0.1, 0.2)) until not runningAutofarm or (plr.Character ~= oldChar and SafeCall(function() return plr.Character:FindFirstChild("HumanoidRootPart") end))
-                    if not runningAutofarm then return end
-                    task.wait(1)
-                    SafeCall(FireRagdollTouch)
-                else
-                    task.wait(1)
-                end
-            else
-                task.wait(1)
-            end
+-- Speed hack
+local function EnableSpeed()
+    connections.speed = RunService.Heartbeat:Connect(function()
+        local char = LocalPlayer.Character
+        local humanoid = char and char:FindFirstChild("Humanoid")
+        if humanoid then
+            SafeCall(RandomizeProperty, humanoid, "WalkSpeed", CurrentWalkSpeed)
         end
+    end)
+end
+
+local function DisableSpeed()
+    if connections.speed then
+        SafeCall(function() connections.speed:Disconnect() end)
     end
-end
-
--- Other loops with similar bypasses...
--- (Я сократил, чтобы не повторять весь код, добавь аналогично для AutoUpgradeLoop, AutoNextRagdollLoop, AutoRefineLoop: оберни в SafeCall и добавь случайные wait)
-
--- Player variables
-local OriginalWalkSpeed = 16
-local OriginalJumpPower = 50
-local OriginalJumpHeight = 7.2
-local OriginalUseJumpPower = true
-local CurrentWalkSpeed = 16
-local CurrentJumpPower = 50
-local InfiniteJumpEnabled = false
-local NoclipEnabled = false
-local FlyEnabled = false
-local FlySpeed = 50
-local flyBodyVelocity
-local flyConnection
-local noclipConnection
-local speedConnection
-local jumpConnection
-local trails = {}
-local trailsCharConn
-local particleEmitter
-local particlesCharConn
-local chinaHat
-local chinaHatConn
-local starTrailEmitter
-local neonGlowConn
-local starTrailConn
-local fireAuraConn
-local smokeTrailConn
-local sparkleBodyConn
-local colorShiftConn
-local aimbotEnabled = false
-local aimbotFOV = 100
-local aimbotConnection
-local fovCircle
-local fovConnection
-local lockedTarget = nil
-local aimbotActive = false
-local aimbotBind = "MB2"
-local aimbotMode = "Hold"
-local SpinbotEnabled = false
-local SpinbotSpeed = 10
-local spinbotConnection
-local TeamCheckEnabled = false
-local teamCheckConnection
-local WallCheckEnabled = false
-local wallCheckConnection
-local espTextSize = 25
-local espColor = Color3.fromRGB(255, 255, 255)
-local espRed = 255
-local espGreen = 255
-local espBlue = 255
-
--- Bind mappings
-local bindMap = {
-    MB1 = {Type = "UserInputType", Value = Enum.UserInputType.MouseButton1},
-    MB2 = {Type = "UserInputType", Value = Enum.UserInputType.MouseButton2},
-    MB3 = {Type = "UserInputType", Value = Enum.UserInputType.MouseButton3},
-    Q = {Type = "KeyCode", Value = Enum.KeyCode.Q},
-    E = {Type = "KeyCode", Value = Enum.KeyCode.E},
-    R = {Type = "KeyCode", Value = Enum.KeyCode.R},
-    T = {Type = "KeyCode", Value = Enum.KeyCode.T},
-    Y = {Type = "KeyCode", Value = Enum.KeyCode.Y},
-    U = {Type = "KeyCode", Value = Enum.KeyCode.U},
-    I = {Type = "KeyCode", Value = Enum.KeyCode.I},
-    O = {Type = "KeyCode", Value = Enum.KeyCode.O},
-    P = {Type = "KeyCode", Value = Enum.KeyCode.P},
-    F = {Type = "KeyCode", Value = Enum.KeyCode.F},
-    G = {Type = "KeyCode", Value = Enum.KeyCode.G},
-    H = {Type = "KeyCode", Value = Enum.KeyCode.H},
-    J = {Type = "KeyCode", Value = Enum.KeyCode.J},
-    K = {Type = "KeyCode", Value = Enum.KeyCode.K},
-    L = {Type = "KeyCode", Value = Enum.KeyCode.L},
-    Z = {Type = "KeyCode", Value = Enum.KeyCode.Z},
-    X = {Type = "KeyCode", Value = Enum.KeyCode.X},
-    C = {Type = "KeyCode", Value = Enum.KeyCode.C},
-    V = {Type = "KeyCode", Value = Enum.KeyCode.V},
-    B = {Type = "KeyCode", Value = Enum.KeyCode.B},
-    N = {Type = "KeyCode", Value = Enum.KeyCode.N},
-    M = {Type = "KeyCode", Value = Enum.KeyCode.M},
-    One = {Type = "KeyCode", Value = Enum.KeyCode.One},
-    Two = {Type = "KeyCode", Value = Enum.KeyCode.Two},
-    Three = {Type = "KeyCode", Value = Enum.KeyCode.Three},
-    Four = {Type = "KeyCode", Value = Enum.KeyCode.Four},
-    Five = {Type = "KeyCode", Value = Enum.KeyCode.Five},
-    LShift = {Type = "KeyCode", Value = Enum.KeyCode.LeftShift},
-    RShift = {Type = "KeyCode", Value = Enum.KeyCode.RightShift},
-    LCtrl = {Type = "KeyCode", Value = Enum.KeyCode.LeftControl},
-    RCtrl = {Type = "KeyCode", Value = Enum.KeyCode.RightControl},
-    LAlt = {Type = "KeyCode", Value = Enum.KeyCode.LeftAlt},
-    RAlt = {Type = "KeyCode", Value = Enum.KeyCode.RightAlt}
-}
-
--- Matching input
-local function IsMatchingInput(input)
-    local bindInfo = bindMap[aimbotBind]
-    if not bindInfo then return false end
-    if bindInfo.Type == "UserInputType" then
-        return input.UserInputType == bindInfo.Value
-    elseif bindInfo.Type == "KeyCode" then
-        return input.KeyCode == bindInfo.Value
-    end
-    return false
-end
-
--- Visible check
-local function IsVisible(localRoot, targetHead)
-    if not localRoot or not targetHead then return false end
-    local ray = SafeCall(function() return Ray.new(localRoot.Position, (targetHead.Position - localRoot.Position).Unit * 1000) end)
-    local ignoreList = {LocalPlayer.Character}
-    local hit = SafeCall(function() return Workspace:FindPartOnRayWithIgnoreList(ray, ignoreList) end)
-    return hit == nil or SafeCall(function() return hit:IsDescendantOf(targetHead.Parent) end)
-end
-
--- Update ESP color
-local function UpdateESPColor()
-    espColor = Color3.fromRGB(espRed, espGreen, espBlue)
-    for _, player in ipairs(SafeCall(function() return Players:GetPlayers() end) or {}) do
-        if player ~= LocalPlayer and player.Character then
-            local char = player.Character
-            local highlight = SafeCall(function() return char:FindFirstChild("ESPHighlight") end)
-            if highlight then
-                RandomizeProperty(highlight, "FillColor", espColor)
-                RandomizeProperty(highlight, "OutlineColor", espColor)
-            end
-            local head = SafeCall(function() return char:FindFirstChild("Head") end)
-            local nameTag = SafeCall(function() return head and head:FindFirstChild("NameTag") end)
-            if nameTag then
-                local tagLabel = SafeCall(function() return nameTag.TagLabel end)
-                if tagLabel then RandomizeProperty(tagLabel, "TextColor3", espColor) end
-            end
-            local root = SafeCall(function() return char:FindFirstChild("HumanoidRootPart") end)
-            local distanceTag = SafeCall(function() return root and root:FindFirstChild("DistanceTag") end)
-            if distanceTag then
-                local tagLabel = SafeCall(function() return distanceTag.TagLabel end)
-                if tagLabel then RandomizeProperty(tagLabel, "TextColor3", espColor) end
-            end
-        end
-    end
-end
-
--- Capture originals
-local function CaptureOriginals(char)
-    local humanoid = SafeCall(function() return char:WaitForChild("Humanoid", 10) end)
+    local char = LocalPlayer.Character
+    local humanoid = char and char:FindFirstChild("Humanoid")
     if humanoid then
-        OriginalWalkSpeed = humanoid.WalkSpeed
-        OriginalJumpPower = humanoid.JumpPower
-        OriginalJumpHeight = humanoid.JumpHeight
-        OriginalUseJumpPower = humanoid.UseJumpPower
-        CurrentWalkSpeed = math.max(CurrentWalkSpeed, OriginalWalkSpeed)
-        CurrentJumpPower = math.max(CurrentJumpPower, OriginalJumpPower)
+        SafeCall(RandomizeProperty, humanoid, "WalkSpeed", OriginalWalkSpeed)
     end
 end
 
-SafeCall(CaptureOriginals, LocalPlayer.Character)
-LocalPlayer.CharacterAdded:Connect(function(char) SafeCall(CaptureOriginals, char) end)
+-- Fly hack
+local function EnableFly()
+    FlyEnabled = true
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
 
--- Jump Effect with bypass
-EffectManager:RegisterEffect("JumpEffect", function()
-    local char = SafeCall(function() return LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait() end)
-    local humanoid = SafeCall(function() return char:WaitForChild("Humanoid", 10) end)
-    local root = SafeCall(function() return char:WaitForChild("HumanoidRootPart", 10) end)
-    if not humanoid or not root then return end
+    local bodyVelocity = Instance.new("BodyVelocity")
+    bodyVelocity.Name = "FlyVelocity"
+    bodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    bodyVelocity.Velocity = Vector3.new(0, 0, 0)
+    bodyVelocity.Parent = root
 
-    local function CreateJumpEffect()
-        local wave = SafeCall(function() return Instance.new("Part") end)
-        if wave then
-            RandomizeProperty(wave, "Anchored", true)
-            RandomizeProperty(wave, "CanCollide", false)
-            RandomizeProperty(wave, "Size", Vector3.new(1, 0.2, 1))
-            RandomizeProperty(wave, "Transparency", 0.5)
-            RandomizeProperty(wave, "Material", Enum.Material.Neon)
-            RandomizeProperty(wave, "Color", RainbowColor(tick()))
-            RandomizeProperty(wave, "Parent", workspace)
-            
-            local mesh = SafeCall(function() return Instance.new("CylinderMesh", wave) end)
-            if mesh then RandomizeProperty(mesh, "Scale", Vector3.new(0.1, 1, 0.1)) end
-            
-            local startPos = root.Position - Vector3.new(0, root.Size.Y/2 + 0.1, 0)
-            RandomizeProperty(wave, "CFrame", CFrame.new(startPos) * CFrame.Angles(math.rad(90), 0, 0))
-            
-            local startTime = tick()
-            local waveConn = SafeCall(function() return RunService.RenderStepped:Connect(function()
-                local t = tick() - startTime
-                if mesh then RandomizeProperty(mesh, "Scale", Vector3.new(2 + t * 8, 0.05, 2 + t * 8)) end
-                RandomizeProperty(wave, "Transparency", math.clamp(0.3 + t*2, 0, 1))
-                
-                if t > 1 then
-                    SafeCall(function() waveConn:Disconnect() end)
-                    SafeCall(function() wave:Destroy() end)
-                end
-            end) end)
-            table.insert(EffectManager.Connections, waveConn)
+    connections.fly = RunService.Heartbeat:Connect(function()
+        if not FlyEnabled then return end
+        local camera = Workspace.CurrentCamera
+        local direction = Vector3.new()
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+            direction = direction + camera.CFrame.LookVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+            direction = direction - camera.CFrame.LookVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+            direction = direction - camera.CFrame.RightVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+            direction = direction + camera.CFrame.RightVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+            direction = direction + Vector3.new(0, 1, 0)
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+            direction = direction - Vector3.new(0, 1, 0)
+        end
+        bodyVelocity.Velocity = direction * FlySpeed
+    end)
+end
+
+local function DisableFly()
+    FlyEnabled = false
+    if connections.fly then
+        SafeCall(function() connections.fly:Disconnect() end)
+    end
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if root then
+        local bodyVelocity = root:FindFirstChild("FlyVelocity")
+        if bodyVelocity then
+            SafeCall(function() bodyVelocity:Destroy() end)
         end
     end
+end
 
-    local conn = SafeCall(function() return humanoid.Jumping:Connect(CreateJumpEffect) end)
-    table.insert(EffectManager.Connections, conn)
-    
-    if humanoid:GetState() == Enum.HumanoidStateType.Jumping then
-        SafeCall(CreateJumpEffect)
+-- Noclip hack
+local function EnableNoclip()
+    NoclipEnabled = true
+    connections.noclip = RunService.Stepped:Connect(function()
+        if NoclipEnabled and LocalPlayer.Character then
+            for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+                if part:IsA("BasePart") and part.CanCollide then
+                    SafeCall(RandomizeProperty, part, "CanCollide", false)
+                end
+            end
+        end
+    end)
+end
+
+local function DisableNoclip()
+    NoclipEnabled = false
+    if connections.noclip then
+        SafeCall(function() connections.noclip:Disconnect() end)
     end
-end, function()
-    for _, conn in pairs(EffectManager.Connections) do
+    local char = LocalPlayer.Character
+    if char then
+        for _, part in pairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then
+                SafeCall(RandomizeProperty, part, "CanCollide", true)
+            end
+        end
+    end
+end
+
+-- Cleanup function
+local function Cleanup()
+    DisableESP()
+    DisableSpeed()
+    DisableFly()
+    DisableNoclip()
+    for _, conn in pairs(connections) do
         SafeCall(function() conn:Disconnect() end)
     end
-    EffectManager.Connections = {}
-end)
+    connections = {}
+end
 
--- ... (Остальные функции аналогично оберни в SafeCall и RandomizeProperty для изменений, чтобы обойти детект)
-
--- Simple local UI instead of Fluent
-local function CreateLocalUI()
+-- Simple UI using BillboardGui (no external libraries)
+local function CreateSimpleUI()
     local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "PrismaticaX_UI" .. math.random(1, 1000) -- Random name for bypass
-    screenGui.Parent = CoreGui
+    screenGui.Name = "YBA_CheatUI"
+    screenGui.Parent = game:GetService("CoreGui")
 
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0, 200, 0, 450)
+    frame.Size = UDim2.new(0, 200, 0, 200)
     frame.Position = UDim2.new(0, 10, 0, 10)
     frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    frame.BorderSizePixel = 0
     frame.Parent = screenGui
 
-    local yPos = 10
-    local function AddToggle(name, callback)
-        local toggle = Instance.new("TextButton")
-        toggle.Size = UDim2.new(0, 180, 0, 30)
-        toggle.Position = UDim2.new(0, 10, 0, yPos)
-        toggle.Text = name .. ": Off"
-        toggle.TextColor3 = Color3.fromRGB(255, 255, 255)
-        toggle.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-        toggle.Parent = frame
-        local state = false
-        toggle.MouseButton1Click:Connect(function()
-            state = not state
-            toggle.Text = name .. ": " .. (state and "On" or "Off")
-            SafeCall(callback, state)
-        end)
-        yPos = yPos + 40
-    end
-
-    local function AddSlider(name, min, max, default, callback)
-        local slider = Instance.new("TextLabel")
-        slider.Size = UDim2.new(0, 180, 0, 30)
-        slider.Position = UDim2.new(0, 10, 0, yPos)
-        slider.Text = name .. ": " .. default
-        slider.TextColor3 = Color3.fromRGB(255, 255, 255)
-        slider.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-        slider.Parent = frame
-        -- Simple slider simulation (click to increase/decrease)
-        local value = default
-        slider.MouseButton1Click:Connect(function()
-            value = (value + 10) % max
-            if value < min then value = min end
-            slider.Text = name .. ": " .. value
-            SafeCall(callback, value)
-        end)
-        yPos = yPos + 40
-    end
-
-    local function AddButton(name, callback)
+    local function CreateButton(name, callback, yPos)
         local button = Instance.new("TextButton")
         button.Size = UDim2.new(0, 180, 0, 30)
         button.Position = UDim2.new(0, 10, 0, yPos)
         button.Text = name
         button.TextColor3 = Color3.fromRGB(255, 255, 255)
         button.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+        button.BorderSizePixel = 0
         button.Parent = frame
-        button.MouseButton1Click:Connect(function() SafeCall(callback) end)
-        yPos = yPos + 40
+        button.MouseButton1Click:Connect(callback)
     end
 
-    -- Add UI elements from your tabs
-    -- Visual
-    AddToggle("China Hat", function(val) SafeCall(toggles.ChinaHat.OnChanged, val) end)
-    AddToggle("Rainbow Trails", function(val) SafeCall(toggles.Trails.OnChanged, val) end)
-    AddToggle("Jump Effect", function(val) SafeCall(toggles.JumpEffect.OnChanged, val) end)
-    AddToggle("Floating Particles", function(val) SafeCall(toggles.Particles.OnChanged, val) end)
-    AddToggle("Neon Glow", function(val) SafeCall(toggles.NeonGlow.OnChanged, val) end)
-    AddToggle("Star Trail", function(val) SafeCall(toggles.StarTrail.OnChanged, val) end)
-    AddToggle("Fire Aura", function(val) SafeCall(toggles.FireAura.OnChanged, val) end)
-    AddToggle("Smoke Trail", function(val) SafeCall(toggles.SmokeTrail.OnChanged, val) end)
-    AddToggle("Body Sparkles", function(val) SafeCall(toggles.SparkleBody.OnChanged, val) end)
-    AddToggle("Color Shift", function(val) SafeCall(toggles.ColorShift.OnChanged, val) end)
-    AddButton("Clear Visuals", function() SafeCall(CleanupAll) end)
+    CreateButton("Toggle ESP", function()
+        if ESPEnabled then
+            DisableESP()
+        else
+            EnableESP()
+        end
+    end, 10)
 
-    -- Player
-    AddToggle("Speed", function(val) SafeCall(toggles.Speed.OnChanged, val) end)
-    AddSlider("Speed Changer", 16, 100, 16, function(val) CurrentWalkSpeed = val end)
-    AddToggle("Jump", function(val) SafeCall(toggles.Jump.OnChanged, val) end)
-    AddSlider("Jump Power", 50, 100, 50, function(val) CurrentJumpPower = val end)
-    AddToggle("Infinite Jump", function(val) InfiniteJumpEnabled = val end)
-    AddToggle("Noclip", function(val) SafeCall(toggles.Noclip.OnChanged, val) end)
-    AddToggle("Fly", function(val) SafeCall(toggles.Fly.OnChanged, val) end)
-    AddSlider("Fly Speed", 1, 100, 50, function(val) FlySpeed = val end)
+    CreateButton("Toggle Speed (50)", function()
+        CurrentWalkSpeed = 50
+        if connections.speed then
+            DisableSpeed()
+        else
+            EnableSpeed()
+        end
+    end, 50)
 
-    -- Wallhack
-    AddToggle("Highlight ESP", function(val) SafeCall(toggles.HighlightESP.OnChanged, val) end)
-    AddToggle("Name ESP", function(val) SafeCall(toggles.NameESP.OnChanged, val) end)
-    AddToggle("Distance ESP", function(val) SafeCall(toggles.DistanceESP.OnChanged, val) end)
-    AddSlider("ESP Size", 10, 50, 25, function(val) espTextSize = val; SafeCall(UpdateESPColor) end)
-    AddSlider("Red ESP", 0, 255, 255, function(val) espRed = val; SafeCall(UpdateESPColor) end)
-    AddSlider("Green ESP", 0, 255, 255, function(val) espGreen = val; SafeCall(UpdateESPColor) end)
-    AddSlider("Blue ESP", 0, 255, 255, function(val) espBlue = val; SafeCall(UpdateESPColor) end)
+    CreateButton("Toggle Fly", function()
+        if FlyEnabled then
+            DisableFly()
+        else
+            EnableFly()
+        end
+    end, 90)
 
-    -- Combat
-    AddToggle("Aimbot", function(val) SafeCall(toggles.Aimbot.OnChanged, val) end)
-    -- Add Dropdown and Slider similarly with simple TextLabel + click to cycle (for brevity, skip details, add if needed)
-    AddToggle("Spinbot", function(val) SafeCall(toggles.Spinbot.OnChanged, val) end)
-    AddSlider("Spinbot Speed", 1, 30, 10, function(val) SpinbotSpeed = val end)
-    AddToggle("Team Check", function(val) SafeCall(toggles.TeamCheck.OnChanged, val) end)
-    AddToggle("Wall Check", function(val) SafeCall(toggles.WallCheck.OnChanged, val) end)
+    CreateButton("Toggle Noclip", function()
+        if NoclipEnabled then
+            DisableNoclip()
+        else
+            EnableNoclip()
+        end
+    end, 130)
 
-    -- Troll
-    AddButton("Troll GUI", function() SafeCall(loadstring, game:HttpGet("https://rawscripts.net/raw/Universal-Script-Fling-Gui-Op-47914")) end)
-
-    -- Settings (skip SaveManager, as no external)
+    CreateButton("Cleanup", Cleanup, 170)
 end
 
-SafeCall(CreateLocalUI)
+-- Initialize
+SafeCall(CreateSimpleUI)
 
--- Rest of your code with SafeCall wrappers (add to all functions like VisualEffects, HighlightESP, etc.)
-
--- Example for CleanupAll
-local function CleanupAll()
-    runningAutofarm = false
-    runningUpgrade = false
-    runningNextRagdoll = false
-    runningRefine = false
-    
-    SafeCall(EffectManager.ClearVisual)
-    -- ... (wrap all disables in SafeCall)
-end
-
--- Infinite Jump with bypass
-UserInputService.JumpRequest:Connect(function()
-    if InfiniteJumpEnabled then
-        local humanoid = SafeCall(function() return LocalPlayer.Character:FindFirstChildOfClass("Humanoid") end)
-        if humanoid then SafeCall(function() humanoid:ChangeState("Jumping") end) end
+-- Cleanup on player leaving
+Players.PlayerRemoving:Connect(function(player)
+    if player == LocalPlayer then
+        Cleanup()
     end
 end)
-
--- On close (simulate with keybind, e.g. Insert to cleanup)
-UserInputService.InputBegan:Connect(function(input)
-    if input.KeyCode == Enum.KeyCode.Insert then
-        SafeCall(CleanupAll)
-    end
-end)
-
--- Initial
--- Your other connections and loops with SafeCall
